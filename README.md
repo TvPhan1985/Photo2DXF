@@ -9,6 +9,8 @@ Luồng làm việc: **ảnh → mm → DXF**.
 - Cần Android 10 trở lên
 - Tải app: [`release/Photo2DXF_v1.3.1.apk`](release/Photo2DXF_v1.3.1.apk)
 
+Dùng trên máy tính: mở `web/photo2dxf.html` bằng Chrome hoặc Edge (xem mục 2).
+
 Photo2DXF là bản Android của tool web "Ảnh sang DXF" chạy trên máy tính. Khung app (trang HTML chạy trong WebView, cầu nối Java, camera Camera2) lấy theo app Soi lệch in (InLechApp).
 
 ---
@@ -23,13 +25,56 @@ File APK là bản debug, ký bằng khóa debug. Nếu máy đã có bản cũ 
 
 ---
 
-## 2. Cách đo
+## 2. Dùng trên máy tính (PC)
+
+File APK chỉ cài được trên Android. Trên máy tính, mở **file trang web** `web/photo2dxf.html` bằng Chrome hoặc Edge. App Android chạy chính file này bên trong, nên phần đo và xuất file giống hệt. Trang không cần internet và không cần cài gì.
+
+### Lấy file
+
+- Từ GitHub: mở `web/photo2dxf.html`, bấm **Download raw file**.
+- Hoặc tải cả repo: nút **Code** → **Download ZIP**, giải nén, lấy `web/photo2dxf.html`.
+- Bấm đúp vào file để mở. Nếu máy mở bằng trình duyệt khác, bấm chuột phải → **Open with** → Chrome hoặc Edge.
+
+### Có và không có gì trên PC
+
+| Chức năng | PC | Điện thoại |
+|---|---|---|
+| Mở ảnh, tách vùng, sửa đỉnh, thước, hiệu chuẩn | Có | Có |
+| Xuất DXF, SVG, CSV, tỷ lệ xuất, bù biên | Có, vào thư mục Tải xuống của trình duyệt | Có, vào `Download/Photo2DXF` |
+| So sánh 2 ảnh, tính lại tỷ lệ | Có | Có |
+| Tự lưu, Lưu dự án, Mở dự án `.p2d` | Có | Có |
+| Máy ảnh trong app (khóa nét, phơi sáng, chụp nháp) | Không | Có |
+
+Trên PC dùng chuột và bàn phím: cuộn chuột để phóng to, kéo để dời ảnh, Ctrl+Z để hoàn tác. Khi sửa đỉnh: phím Delete xóa đỉnh, mũi tên nhích đỉnh.
+
+### Cách làm nên dùng: chụp trên điện thoại, xử lý trên PC
+
+1. Trên điện thoại: chụp ảnh A và ảnh B bằng máy ảnh trong app (khóa nét, zoom ×1.00), nhập Z đo bằng thước cho từng ảnh.
+2. Bấm **Lưu dự án**. File `du_an_<ngày>_<giờ>.p2d` vào `Download/Photo2DXF`.
+3. Gửi file `.p2d` sang máy tính qua Zalo, Drive hoặc cáp USB.
+4. Trên máy tính: mở `photo2dxf.html`, bấm **Mở dự án…**, chọn file `.p2d`.
+5. Chọn vùng, so sánh, xuất SVG hoặc DXF, rồi nhập vào LightBurn.
+
+File `.p2d` giữ ảnh gốc cùng tiêu cự, kích thước cảm biến và khoảng nét đã khóa lấy từ Camera2. Vì vậy số mm trên PC giống trên điện thoại.
+
+Nếu mở thẳng file JPEG trên PC (nút **Mở ảnh…**), trang chỉ đọc được EXIF:
+- Kích thước cảm biến là số suy ra từ tiêu cự quy đổi 35 mm, kém chính xác hơn.
+- Không còn thông tin nét đã khóa.
+- Kiểm tra lại f, zoom, bề rộng cảm biến ở mục **Khoảng cách & tỉ lệ**, hoặc hiệu chuẩn bằng thước.
+
+### Lưu ý
+
+- **Tự lưu nằm trong trình duyệt.** Mở lại trang bằng đúng trình duyệt đó, đúng đường dẫn file đó thì tiếp tục được. Đổi trình duyệt, chuyển file sang thư mục khác hoặc xóa dữ liệu duyệt web thì mất bản tự lưu. Bấm **Lưu dự án** để giữ một file riêng.
+- File xuất vào thư mục Tải xuống. Nếu trình duyệt hỏi chỗ lưu, chọn thư mục bạn muốn.
+- Bản tự lưu trên PC và trên điện thoại là hai bản riêng. Muốn chuyển qua lại, dùng file `.p2d`.
+
+## 3. Cách đo
 
 ### Bước 1: Lấy ảnh
 
 Có ba cách:
 
-- **Chụp ảnh**: mở máy ảnh ngay trong app. Đây là cách cho số đo chuẩn nhất (xem mục 3).
+- **Chụp ảnh**: mở máy ảnh ngay trong app. Đây là cách cho số đo chuẩn nhất (xem mục 4).
 - **Thư viện…**: chọn ảnh có sẵn. App đọc EXIF (tiêu cự, zoom số, tiêu cự quy đổi 35 mm) để tính kích thước cảm biến.
 - Từ app Thư viện hoặc Google Photos, bấm **Chia sẻ**, chọn **Photo2DXF**.
 
@@ -81,7 +126,7 @@ Công thức app dùng: `mm/px = (Z − f) / f_px`, với `f_px = f × cạnh d�
 
 ---
 
-## 3. Máy ảnh trong app
+## 4. Máy ảnh trong app
 
 Bấm **Chụp ảnh** để mở máy ảnh. Máy ảnh dùng Camera2, giống app Soi lệch in.
 
@@ -112,7 +157,7 @@ Các chức năng khác:
 
 ---
 
-## 4. So sánh 2 ảnh (vòng lặp chụp – khắc – chỉnh)
+## 5. So sánh 2 ảnh (vòng lặp chụp – khắc – chỉnh)
 
 1. Ảnh A là hình gốc: chọn các vùng rồi tải DXF hoặc SVG. Nếu muốn bù độ rộng tia laser, nhập **Bù biên**.
 2. Khắc laser lên vật, chụp ảnh sản phẩm vào ô **Ảnh B** (cùng Z).
@@ -131,7 +176,7 @@ Mẹo: chụp hai lần cùng một vật để biết sai số lặp lại. Ho�
 
 ---
 
-## 5. Cấu trúc mã nguồn
+## 6. Cấu trúc mã nguồn
 
 | Đường dẫn | Nội dung |
 |---|---|
@@ -153,7 +198,7 @@ Cầu nối `AndroidApp` (JS gọi Java):
 
 ---
 
-## 6. Build
+## 7. Build
 
 Cần: JDK 17, Android SDK (compileSdk 34), Gradle 9.x (Android Gradle Plugin 9.4.1).
 
@@ -186,7 +231,7 @@ Gỡ lỗi:
 
 ---
 
-## 7. Đã thử trên Moto g86 power 5G (23/12/2026)
+## 8. Đã thử trên Moto g86 power 5G (23/12/2026)
 
 - Mở app, ảnh mẫu, Đũa thần bằng chạm. Xuất DXF, SVG, CSV vào `Download/Photo2DXF`. File DXF giữ đuôi `.dxf`, mở được dạng R12.
 - Chọn ảnh qua Google Photos: đọc đủ EXIF (f 4,81 mm; tiêu cự quy đổi 35 mm là 26 mm, suy ra cảm biến 6,40 mm).
@@ -200,7 +245,7 @@ Gỡ lỗi:
 
 - Bản 1.3: tự lưu và mở lại sau khi app bị đóng hẳn (kể cả khi Android tự đóng app lúc mở bộ chọn file). Lưu dự án 8,9 MB vào Download/Photo2DXF. Bộ chọn file của **Mở dự án…** hiện mọi loại file.
 
-## 8. Việc nên làm tiếp
+## 9. Việc nên làm tiếp
 
 - Ảnh chọn qua Google Photos có tên dạng số (ví dụ `12636.jpg`), nên tên file xuất cũng theo tên đó.
 - Hiệu chỉnh méo ống kính khi cần đo chính xác ở mép ảnh.
@@ -208,8 +253,9 @@ Gỡ lỗi:
 
 ---
 
-## 9. Lịch sử phiên bản
+## 10. Lịch sử phiên bản
 
+- Trang web (chưa build APK mới): ghi chú tự lưu ghi đúng chỗ lưu khi chạy trên PC. README thêm mục dùng trên PC.
 - **1.3.1** (23/12/2026): trả cách ghi SVG về như bản 1.2. Bản 1.3 lật trục Y của SVG khi bật **Trục Y hướng lên**, làm hình bị lật khi nhập vào LightBurn.
 
 - **1.3** (23/12/2026)

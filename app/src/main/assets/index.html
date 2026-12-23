@@ -2452,7 +2452,10 @@ async function p2dAutoRestore(){
 function updatePrjNote(){
   const n=$('#prjNote');if(!n) return;
   const t=P2D.at?P2D.at.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
-  n.textContent=(S.slots.A||S.slots.B)?`Tự lưu${t?' lúc '+t:''}. Đóng app rồi mở lại sẽ tiếp tục từ đây. Bấm "Lưu dự án" để giữ một bản riêng trong Download/Photo2DXF.`:'Chưa có ảnh. Ảnh, vùng và thông số sẽ được tự lưu.';
+  n.textContent=(S.slots.A||S.slots.B)
+    ?(ANDROID?`Tự lưu${t?' lúc '+t:''}. Đóng app rồi mở lại sẽ tiếp tục từ đây. Bấm "Lưu dự án" để giữ một bản riêng trong Download/Photo2DXF.`
+      :`Tự lưu${t?' lúc '+t:''} trong trình duyệt này. Mở lại trang bằng đúng trình duyệt này sẽ tiếp tục từ đây. Bấm "Lưu dự án" để tải một bản riêng về thư mục Tải xuống.`)
+    :'Chưa có ảnh. Ảnh, vùng và thông số sẽ được tự lưu.';
 }
 async function p2dSaveFile(){
   if(!S.slots.A&&!S.slots.B){toast('Chưa có gì để lưu.',true);return;}
