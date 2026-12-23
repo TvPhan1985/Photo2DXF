@@ -5,9 +5,9 @@ App Android đo kích thước vật từ ảnh chụp và xuất đường vi�
 Luồng làm việc: **ảnh → mm → DXF**.
 
 - Gói: `com.vanphan.photo2dxf`
-- Bản hiện tại: **1.2** (versionCode 3)
+- Bản hiện tại: **1.3.1** (versionCode 5)
 - Cần Android 10 trở lên
-- Tải app: [`release/Photo2DXF_v1.2.apk`](release/Photo2DXF_v1.2.apk)
+- Tải app: [`release/Photo2DXF_v1.3.1.apk`](release/Photo2DXF_v1.3.1.apk)
 
 Photo2DXF là bản Android của tool web "Ảnh sang DXF" chạy trên máy tính. Khung app (trang HTML chạy trong WebView, cầu nối Java, camera Camera2) lấy theo app Soi lệch in (InLechApp).
 
@@ -15,7 +15,7 @@ Photo2DXF là bản Android của tool web "Ảnh sang DXF" chạy trên máy t�
 
 ## 1. Cài app
 
-1. Chép file `Photo2DXF_v1.2.apk` vào điện thoại.
+1. Chép file `Photo2DXF_v1.3.1.apk` vào điện thoại.
 2. Mở file đó. Nếu máy hỏi, cho phép cài app từ nguồn này.
 3. Lần đầu bấm **Chụp ảnh**, app hỏi quyền camera. Bấm **Cho phép**.
 
@@ -47,6 +47,10 @@ Muốn thử app khi chưa có ảnh: bấm **Dùng ảnh mẫu**. Số mm trên
 
 Công thức app dùng: `mm/px = (Z − f) / f_px`, với `f_px = f × cạnh dài ảnh (px) / bề rộng cảm biến (mm) × zoom`.
 
+- Để ô **Dùng công thức thấu kính mỏng (Z − f)** bật cho mọi ảnh. Nếu tắt, ở Z = 100 mm kích thước ra to hơn thật khoảng 5 %.
+- Ảnh chụp bằng máy ảnh trong app có ô **Tính theo nét đã khóa lúc chụp**. Khi nét khóa ở một khoảng (ví dụ 100 mm) mà vật ở khoảng khác (ví dụ 90 mm), app dùng công thức `mm/px = Z × (Zf − f) / (Zf × f_px)`, với Zf là khoảng nét lúc khóa. Ví dụ trên: kích thước lớn hơn 0,56 % so với công thức thường.
+- Nếu Z nằm ngoài vùng nét của chỗ đã khóa, app cảnh báo ảnh có thể bị mờ.
+
 ### Bước 3: Tách vùng
 
 - **Đũa thần**: chạm vào vùng cần lấy. App lấy vùng có màu gần giống quanh điểm chạm.
@@ -62,11 +66,18 @@ Công thức app dùng: `mm/px = (Z − f) / f_px`, với `f_px = f × cạnh d�
 
 ### Bước 5: Xuất file
 
-- **Tải DXF / SVG / CSV**: lưu vào `Download/Photo2DXF`. File DXF dạng R12 (AC1009), mở được bằng hầu hết phần mềm CAD và phần mềm laser.
+- **Tỷ lệ xuất (%)**: phóng to hoặc thu nhỏ mọi hình quanh tâm khi xuất, sau khi bù biên. Để 100 % là xuất đúng kích thước đo được. Nét đứt trên ảnh cho xem trước.
+
+- **Tải DXF / SVG / CSV**: lưu vào `Download/Photo2DXF`. File SVG nhập vào LightBurn đúng chiều khi để mặc định (ô **Trục Y hướng lên** bật). File DXF dạng R12 (AC1009), mở được bằng hầu hết phần mềm CAD và phần mềm laser.
 - **Gửi file vừa lưu**: chuyển file qua Zalo, Gmail, Drive.
 - **Chép DXF**: chép nội dung DXF vào bộ nhớ tạm.
 
-App chưa lưu phiên làm việc. Xuất file trước khi đóng app. Nút Back của máy hỏi lại trước khi thoát.
+### Lưu dự án
+
+- **Tự lưu:** ảnh A, B, các vùng, thước, Z và thông số, cài đặt so sánh và xuất file được lưu trong app vài giây một lần, và khi app chuyển xuống nền. Đóng app (hoặc Android tự đóng app) rồi mở lại, app tiếp tục đúng chỗ cũ.
+- **Lưu dự án**: ghi một file `du_an_<ngày>_<giờ>.p2d` vào `Download/Photo2DXF`. File chứa cả hai ảnh gốc (khoảng 9 MB cho hai ảnh 12 MP), gửi qua Zalo hoặc Drive được.
+- **Mở dự án…**: chọn file `.p2d` để mở lại.
+- **Dự án mới**: xóa ảnh và vùng đang có khỏi app. File đã lưu không bị xóa.
 
 ---
 
@@ -103,12 +114,18 @@ Các chức năng khác:
 
 ## 4. So sánh 2 ảnh (vòng lặp chụp – khắc – chỉnh)
 
-1. Ảnh A là ảnh gốc: chọn các vùng rồi tải DXF. Nếu muốn bù độ rộng tia laser, nhập **Bù biên**.
+1. Ảnh A là hình gốc: chọn các vùng rồi tải DXF hoặc SVG. Nếu muốn bù độ rộng tia laser, nhập **Bù biên**.
 2. Khắc laser lên vật, chụp ảnh sản phẩm vào ô **Ảnh B** (cùng Z).
 3. Ở ảnh B dùng **Khung + ngưỡng** với **Tự chọn** để lấy hình khắc.
 4. Qua tab **So sánh 2 ảnh**, bấm **Tự căn theo tâm vùng** để hai ảnh trùng nhau, rồi xem sai số.
 5. Bấm **Sửa A trên nền B**: ảnh B chồng lên ảnh A. Bật **Đảo sáng/tối** nếu cần, dùng **Sửa đỉnh** kéo viền A cho khớp.
-6. Xuất lại DXF. Lặp lại cho đến khi sai số đạt yêu cầu.
+6. Khung **Tính lại tỷ lệ để xuất file** cho biết:
+   - sản phẩm bằng bao nhiêu % hình gốc, tính theo kích thước các vùng và theo khoảng cách tâm các vùng;
+   - biên nở thêm bao nhiêu mm mỗi cạnh (cần ít nhất 2 vùng có kích thước khác nhau rõ);
+   - tỷ lệ xuất và bù biên đề xuất. Bấm **Đặt và mở tab xuất ảnh A** rồi xuất lại file.
+   App tính từ tỷ lệ và bù biên đang đặt, nên lặp lại vài lần thì số về gần 100 %. Chỉ dùng khi file khắc lần trước được xuất với đúng các cài đặt đang có.
+7. Ảnh A và B phải đổi ra mm theo cùng một cách: cùng bật công thức thấu kính mỏng, Z đo bằng thước. App cảnh báo khi hai ảnh dùng công thức khác nhau.
+8. Lặp lại cho đến khi sai số đạt yêu cầu.
 
 Mẹo: chụp hai lần cùng một vật để biết sai số lặp lại. Hoặc bấm **Nhân bản A → B** rồi đổi Z ở B để xem kết quả đổi bao nhiêu khi Z sai.
 
@@ -124,6 +141,8 @@ Mẹo: chụp hai lần cùng một vật để biết sai số lặp lại. Ho�
 | `app/src/main/java/com/vanphan/photo2dxf/NativeCamera.java` | Camera Camera2: hình xem trước bằng TextureView, khóa AE/AF/AWB, tắt OIS, chụp JPEG, trả thông số camera. |
 | `app/src/main/res/` | Biểu tượng app (vector). |
 | `release/` | File APK đã build. |
+
+File dự án `.p2d` là JSON: `{app:"Photo2DXF", ver:1, saved, ui, slots:{A,B}}`. Mỗi ảnh có `img` (JPEG gốc dạng data URL), `p` (Z, f, cảm biến, zoom, thấu kính mỏng, nét khóa), `cam` (thông số Camera2), `sources`, `regions` (`raw`, `poly`), `rulers`. Mảng số lưu dạng `{"$ta":"Float64Array","d":[...]}`. Bản tự lưu nằm trong IndexedDB `photo2dxf` (khóa `meta`, `imgA`, `imgB`).
 
 Cầu nối `AndroidApp` (JS gọi Java):
 
@@ -179,9 +198,10 @@ Gỡ lỗi:
 
 ---
 
+- Bản 1.3: tự lưu và mở lại sau khi app bị đóng hẳn (kể cả khi Android tự đóng app lúc mở bộ chọn file). Lưu dự án 8,9 MB vào Download/Photo2DXF. Bộ chọn file của **Mở dự án…** hiện mọi loại file.
+
 ## 8. Việc nên làm tiếp
 
-- Lưu phiên làm việc (vùng, Z, thông số) để không mất khi app bị đóng.
 - Ảnh chọn qua Google Photos có tên dạng số (ví dụ `12636.jpg`), nên tên file xuất cũng theo tên đó.
 - Hiệu chỉnh méo ống kính khi cần đo chính xác ở mép ảnh.
 - Build bản release ký bằng khóa riêng.
@@ -189,6 +209,13 @@ Gỡ lỗi:
 ---
 
 ## 9. Lịch sử phiên bản
+
+- **1.3.1** (23/12/2026): trả cách ghi SVG về như bản 1.2. Bản 1.3 lật trục Y của SVG khi bật **Trục Y hướng lên**, làm hình bị lật khi nhập vào LightBurn.
+
+- **1.3** (23/12/2026)
+  - Tự lưu phiên làm việc, mở lại app là tiếp tục. Lưu và mở file dự án `.p2d`. Nút **Dự án mới**.
+  - Ô **Tỷ lệ xuất (%)**. Tab So sánh tính tỷ lệ sản phẩm / hình gốc và đề xuất tỷ lệ xuất, bù biên.
+  - Tính đúng tỷ lệ khi nét khóa ở khoảng khác Z. Cảnh báo ảnh ngoài vùng nét, cảnh báo tắt công thức thấu kính mỏng, cảnh báo A và B tính theo hai cách khác nhau.
 
 - **1.2** (23/12/2026)
   - Thêm máy ảnh Camera2 ngay trong app: khóa phơi sáng, nét, màu; tắt chống rung; chụp nháp; hẹn giờ; phủ mờ ảnh A.

@@ -13,3 +13,7 @@ local.properties
 
 # APK cũ để ở gốc; bản phát hành nằm trong release/
 /*.apk
+
+# Bản sao phiên làm việc (có ảnh riêng)
+backup_phien/
+*.p2d

@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private Uri sharedUri;
     private boolean pageReady;
     private NativeCamera nc;
+    private boolean pickAny;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,6 +156,12 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
+                boolean any = false;
+                String[] acc = params != null ? params.getAcceptTypes() : null;
+                if (acc != null) for (String a : acc) {
+                    if (a != null && !a.trim().isEmpty() && !a.trim().startsWith("image/")) any = true;
+                }
+                pickAny = any;
                 openChooser(false);
                 return true;
             }
@@ -185,8 +192,8 @@ public class MainActivity extends Activity {
         }
         Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
-        pick.setType("image/*");
-        Intent chooser = !extra.isEmpty() ? extra.get(0) : Intent.createChooser(pick, "Chọn ảnh");
+        pick.setType(pickAny ? "*/*" : "image/*");
+        Intent chooser = !extra.isEmpty() ? extra.get(0) : Intent.createChooser(pick, pickAny ? "Chọn file dự án (.p2d)" : "Chọn ảnh");
         try {
             startActivityForResult(chooser, REQ_FILE);
         } catch (Exception e) {

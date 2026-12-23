@@ -250,6 +250,9 @@ html.nat .app{display:none}
           <button data-slot="B" aria-pressed="false"><b>Ảnh B</b><span id="nameB">chưa có ảnh</span></button>
         </div>
         <div class="row"><button class="btn" id="btnOpen">Mở ảnh…</button><span class="note" id="sizeInfo"></span></div>
+        <div class="row"><button class="btn sm" id="btnPrjSave">Lưu dự án</button><button class="btn sm" id="btnPrjOpen">Mở dự án…</button><button class="btn sm" id="btnPrjNew">Dự án mới</button></div>
+        <p class="note" id="prjNote"></p>
+        <input type="file" id="prjIn" accept=".p2d,application/json,application/octet-stream" hidden>
         <div id="exifBox" class="stat"></div>
       </section>
 
@@ -265,6 +268,8 @@ html.nat .app{display:none}
           <label class="f">Ghi đè f_px<input type="number" id="fpxIn" step="any" min="1" placeholder="tự động"></label>
         </div>
         <label class="tgl" style="color:var(--fg)"><input type="checkbox" id="thinChk" checked>Dùng công thức thấu kính mỏng (Z − f), nên bật khi chụp gần</label>
+        <label class="tgl" style="color:var(--fg)" id="fdRow" hidden><input type="checkbox" id="fdChk" checked><span id="fdLbl">Tính theo nét đã khóa lúc chụp</span></label>
+        <div id="fdWarn" class="warnbox" hidden></div>
         <div id="estWarn" class="warnbox" hidden></div>
         <dl class="kv" id="scaleKv"></dl>
         <details>
@@ -325,6 +330,11 @@ html.nat .app{display:none}
           <label class="tgl" style="color:var(--fg);align-self:end;padding-bottom:6px"><input type="checkbox" id="offPrev" checked>Xem trước nét đứt</label>
         </div>
         <p class="note" id="offNote"></p>
+        <div class="grid2">
+          <label class="f">Tỷ lệ xuất (%)<input type="number" id="sclIn" step="0.01" min="10" max="1000" value="100"></label>
+          <div class="row" style="align-self:end"><button class="btn sm" id="sclReset">Về 100 %</button></div>
+        </div>
+        <p class="note" id="sclNote"></p>
         <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
           <label class="f">Dời X (mm)<input type="number" id="pxIn" step="0.01" value="0"></label>
           <label class="f">Dời Y (mm)<input type="number" id="pyIn" step="0.01" value="0"></label>
@@ -947,7 +957,13 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 
 /* ---- thang đo ---- */
 function fpxOf(sl){const p=sl.p;return p.fpxOv>0?p.fpxOv:p.f*Math.max(sl.w,sl.h)/p.sensorW*p.zoom;}
-function baseScale(sl){const p=sl.p;return (p.thin?Math.max(p.Z-p.f,0.01):p.Z)/fpxOf(sl);}
+/* Thấu kính mỏng: nét ở đúng Z thì mm/px = (Z − f)/f_px. Nét đã khóa ở Zf (Camera2) mà vật ở Z thì khoảng ống kính → cảm biến
+   giữ theo Zf, tỷ lệ theo tia chính: mm/px = Z·(Zf − f)/(Zf·f_px). Zf = Z thì hai công thức như nhau. */
+function baseScale(sl){
+  const p=sl.p;
+  if(p.thin&&p.useFd&&p.fdZ>2*p.f) return p.Z*(p.fdZ-p.f)/p.fdZ/fpxOf(sl);
+  return (p.thin?Math.max(p.Z-p.f,0.01):p.Z)/fpxOf(sl);
+}
 function mmpp(sl){return baseScale(sl)*sl.p.cal;}
 function regionMetrics(sl,reg){
   const s=mmpp(sl),key=s+'|'+reg.ver;
@@ -1081,7 +1097,7 @@ async function loadFile(file,key,opts={}){
     const cam=opts.cam||null;
     if(cam) Object.assign(ex,{make:cam.make||ex.make,model:cam.model||ex.model,focal:cam.focal,fnumber:cam.ap||ex.fnumber,iso:cam.iso,exposure:cam.exp?cam.exp/1e9:ex.exposure,zoom:cam.zoom,f35:cam.f35?Math.round(cam.f35):ex.f35});
     const sl={name:file.name,bmp,w,h,gray,exif:ex,sample:!!opts.sample,url:URL.createObjectURL(file),sources:[],regions:[],rulers:[],nid:1,nsrc:1,rcount:0,nr:1,view:null,p:{}};
-    initParams(sl,ex,cam);
+    initParams(sl,ex,cam);camFdInit(sl);sl.file=file;
     if(S.slots[key]&&S.cur===key) S.slots[key].view={...mv.v};
     S.slots[key]=sl;S.sel[key]=null;S.ov.base=null;S.edit.vi=null;S.cmp.needFit=true;S.cmp.map={};S.cmp.tx=0;S.cmp.ty=0;
     if(key==='B'){S.cmp.rot=0;$('#rotIn').value=0;$('#rotRange').value=0;}
@@ -1180,9 +1196,23 @@ function updateReadouts(){
   const cs=$('#calSel'),cur=cs.value;
   cs.innerHTML=sl.rulers.map(r=>`<option value="${r.id}">Thước ${r.id} · ${fmt(rulerPx(r),1)} px</option>`).join('')||'<option value="">Chưa có đoạn thước</option>';
   if(cur&&sl.rulers.some(r=>String(r.id)===cur)) cs.value=cur;
+  updateFdUI(sl);
   $('#calInfo').textContent=Math.abs(sl.p.cal-1)>1e-6?`Đã hiệu chuẩn: Z hiệu dụng ≈ ${fmt(sl.p.f+sl.p.cal*baseScale(sl)*fp,1)} mm.`:'';
 }
 const rulerPx=r=>Math.hypot(r.b.x-r.a.x,r.b.y-r.a.y);
+function updateFdUI(sl){
+  const p=sl.p,has=p.fdZ>0,row=$('#fdRow'),w=$('#fdWarn');
+  row.hidden=!has;if(!has){w.hidden=true;return;}
+  $('#fdChk').checked=!!p.useFd;$('#fdChk').disabled=!p.thin;
+  const r=(p.fdZ-p.f)*p.Z/p.fdZ/Math.max(p.Z-p.f,0.01);
+  $('#fdLbl').textContent=`Tính theo nét đã khóa lúc chụp (≈ ${fmt(p.fdZ,0)} mm)`+(Math.abs(r-1)>5e-4?`: tỷ lệ ${r>1?'+':''}${fmt((r-1)*100,2)} %`:'');
+  /* vùng nét: ±N·c·Z²/f², c = 2 điểm ảnh */
+  const N=(sl.cam&&sl.cam.ap)||1.8,c=2*p.sensorW/Math.max(sl.w,sl.h),dof=N*c*p.Z*p.Z/(p.f*p.f),dz=p.Z-p.fdZ;
+  const msg=[];
+  if(!p.thin) msg.push('Đang tắt công thức thấu kính mỏng (Z − f): với ảnh chụp gần, kích thước ra to hơn thật khoảng '+fmt(p.f/Math.max(p.Z-p.f,0.01)*100,1)+' %. Nên bật.');
+  if(Math.abs(dz)>dof) msg.push(`Z = ${fmt(p.Z,0)} mm cách chỗ nét khóa ${fmt(Math.abs(dz),0)} mm, ngoài vùng nét (khoảng ±${fmt(dof,1)} mm): ảnh có thể mờ. Lần sau bấm "Trả về tự động", chờ nét rồi Khóa lại ở khoảng cách này.`);
+  w.hidden=!msg.length;w.textContent=msg.join(' ');
+}
 
 function syncParamUI(){
   const sl=slot(),src=selSource();
@@ -1711,6 +1741,12 @@ function editOn(key){
 
 /* ================= Bù biên khi xuất ================= */
 function getOff(){const v=parseFloat($('#offIn').value);return Number.isFinite(v)?v:0;}
+function getScl(){const v=parseFloat($('#sclIn').value);return Number.isFinite(v)&&v>0?v/100:1;}
+function updateSclNote(){
+  const k=getScl();
+  $('#sclNote').textContent=Math.abs(k-1)<1e-9?'Xuất đúng kích thước đo được. Đổi số này để bù khi sản phẩm khắc ra to hơn hoặc nhỏ hơn hình gốc (tab So sánh có gợi ý).'
+    :`Mọi hình được ${k>1?'phóng to':'thu nhỏ'} ${fmt(Math.abs(k-1)*100,2)} % quanh tâm các hình, sau khi bù biên. Ví dụ cạnh 10 mm thành ${fmt(10*k,3)} mm.`;
+}
 function updateOffNote(){
   const o=getOff(),sl=slot();
   $('#offNote').textContent=!o?'Không bù. Dùng khi tia laser làm hình rộng hơn hoặc hẹp hơn file DXF.'
@@ -1724,7 +1760,7 @@ function updatePlNote(){
 }
 /* Nét đứt xem trước: hình sau khi bù biên, xoay và dời (vẽ trên ảnh) */
 function drawOffsetPrev(ctx,v,sl){
-  const o=exportOpts(),plc=!!(o.rot||o.dx||o.dy);
+  const o=exportOpts(),plc=!!(o.rot||o.dx||o.dy||Math.abs(o.scl-1)>1e-12);
   if((!o.off&&!plc)||!S.off.prev) return;
   let tot=0;for(const r of sl.regions) tot+=r.poly.outer.length;if(tot>40000) return;
   const s=mmpp(sl),d=o.off/s,X=x=>x*v.s+v.ox,Y=y=>y*v.s+v.oy,loops=[];
@@ -1738,7 +1774,7 @@ function drawOffsetPrev(ctx,v,sl){
     let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;
     for(const L of loops){const b=polyBBox(L);x0=Math.min(x0,b.x0);y0=Math.min(y0,b.y0);x1=Math.max(x1,b.x1);y1=Math.max(y1,b.y1);}
     const cx=(x0+x1)/2,cy=(y0+y1)/2,ex=o.dx/s,ey=(o.flip?-o.dy:o.dy)/s;
-    tf=(x,y)=>{const q=rotXY(x-cx,y-cy,o.rot);return [cx+q[0]+ex,cy+q[1]+ey];};
+    tf=(x,y)=>{const q=rotXY((x-cx)*o.scl,(y-cy)*o.scl,o.rot);return [cx+q[0]+ex,cy+q[1]+ey];};
   }
   ctx.save();ctx.setLineDash([5,4]);ctx.strokeStyle=cssv('--acc');ctx.lineWidth=1.8;
   for(const L of loops){
@@ -1761,6 +1797,12 @@ function buildGeom(sl,regs,o){
       items.push({num:r.num,hole,pts:q,layer:o.layer==='each'?`VUNG_${r.num}`:'VUNG'});
     }
   }
+  if(items.length&&o.scl&&Math.abs(o.scl-1)>1e-12){
+    let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;
+    for(const g of items){const b=polyBBox(g.pts);x0=Math.min(x0,b.x0);y0=Math.min(y0,b.y0);x1=Math.max(x1,b.x1);y1=Math.max(y1,b.y1);}
+    const cx=(x0+x1)/2,cy=(y0+y1)/2,k=o.scl;
+    for(const g of items)for(let i=0;i<g.pts.length;i+=2){g.pts[i]=cx+(g.pts[i]-cx)*k;g.pts[i+1]=cy+(g.pts[i+1]-cy)*k;}
+  }
   if(items.length&&o.rot){
     let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;
     for(const g of items){const b=polyBBox(g.pts);x0=Math.min(x0,b.x0);y0=Math.min(y0,b.y0);x1=Math.max(x1,b.x1);y1=Math.max(y1,b.y1);}
@@ -1776,14 +1818,14 @@ function buildGeom(sl,regs,o){
   if(o.dx||o.dy) for(const g of items) for(let i=0;i<g.pts.length;i+=2){g.pts[i]+=o.dx||0;g.pts[i+1]+=o.dy||0;}
   return items;
 }
-function exportOpts(){return {origin:$('#originSel').value,layer:$('#layerSel').value,flip:$('#flipChk').checked,off:getOff(),...getPl()};}
+function exportOpts(){return {origin:$('#originSel').value,layer:$('#layerSel').value,flip:$('#flipChk').checked,off:getOff(),scl:getScl(),...getPl()};}
 function exportMsg(t,err){const m=$('#exportMsg');m.textContent=t;m.className='msg '+(err?'err':'ok');}
 function exportBase(sl){return (sl.name||'anh').replace(/\.[^.]+$/,'')+'_vung';}
 async function saveOut(name,text,kind){
-  const mime={dxf:'application/dxf',svg:'image/svg+xml',csv:'text/csv'}[kind];
+  const mime={dxf:'application/dxf',svg:'image/svg+xml',csv:'text/csv',p2d:'application/json'}[kind];
   if(ANDROID){
     /* MediaStore đổi đuôi theo loại file, nên DXF dùng octet-stream để giữ nguyên đuôi .dxf */
-    const am={dxf:'application/octet-stream',svg:'image/svg+xml',csv:'text/csv'}[kind];
+    const am={dxf:'application/octet-stream',svg:'image/svg+xml',csv:'text/csv',p2d:'application/octet-stream'}[kind];
     const r=String(window.AndroidApp.saveFile(name,am,b64utf8(text)));
     if(r.startsWith('ok')){const nm=r.slice(3)||name;exportMsg('Đã lưu vào Download/Photo2DXF/'+nm);$('#btnShare').hidden=false;}
     else exportMsg('Không lưu được: '+r,true);
@@ -1948,7 +1990,7 @@ function renderCompare(){
   $('#verdict').innerHTML=`<p style="margin:0 0 6px">So sánh <b>${n}</b> cặp vùng. Góc xoay ảnh B: <b>${fmt(S.cmp.rot,2)}°</b>.</p>`+
     `<p style="margin:0 0 6px">Lệch kích thước trung bình: rộng <b>${fmt(dw,1)}%</b>, cao <b>${fmt(dh,1)}%</b>, diện tích <b>${fmt(da,1)}%</b>.</p>`+
     `<p style="margin:0 0 6px">Đường biên lệch trung bình <b>${fmt(dm,4)} mm</b>, lớn nhất <b>${fmt(dx,4)} mm</b> (khoảng ${fmt(dx/px,1)} px).</p>`+
-    centroidInfo(pairs)+kerfInfo(pairs)+`<p style="margin:0;color:var(--${cls})"><b>${sentence}</b></p>`;
+    scaleInfo(pairs)+centroidInfo(pairs)+kerfInfo(pairs)+`<p style="margin:0;color:var(--${cls})"><b>${sentence}</b></p>`;
   // độ nhạy
   const sens=k=>{
     const sl=S.slots[k],p=sl.p,s=mmpp(sl),pr=k==='A'?sp.a:sp.b,m=pr?pr.m:null,dZ=100/(p.thin?Math.max(p.Z-p.f,0.01):p.Z);
@@ -1961,6 +2003,46 @@ function renderCompare(){
   $('#sens').innerHTML=sens('A')+sens('B');
   if(S.cmp.needFit){S.cmp.needFit=false;fitCompare(pairs);}
   cv.invalidate();
+}
+/* A = hình đã xuất file đem khắc, B = ảnh chụp sản phẩm khắc ra.
+   Mô hình: kích thước B = S·A + 2C (S tỷ lệ, C nở biên mỗi cạnh, mm), khớp bình phương nhỏ nhất trên cạnh dài,
+   cạnh ngắn của chữ nhật bao xoay của mọi cặp vùng. File đã xuất là (A + 2·o0)·k0, nên
+   máy khắc làm: sản phẩm = s·file + 2c với s = S/k0, c = C − S·o0. Muốn sản phẩm = A: k = k0/S, o = S·o0 − C. */
+function scaleFit(pairs){
+  const gp=pairs.filter(p=>p.b);if(!gp.length) return null;
+  const a=[],b=[];
+  for(const p of gp){a.push(p.a.m.L,p.a.m.W);b.push(p.b.m.L,p.b.m.W);}
+  const n=a.length,ma=a.reduce((x,y)=>x+y,0)/n,mb=b.reduce((x,y)=>x+y,0)/n;
+  let sab=0,saa=0;for(let i=0;i<n;i++){sab+=(a[i]-ma)*(b[i]-mb);saa+=(a[i]-ma)**2;}
+  const spread=(Math.max(...a)-Math.min(...a))/ma;
+  let S,C,how;
+  if(n>=4&&spread>=0.25&&saa>0){S=sab/saa;C=(mb-S*ma)/2;how='both';}
+  else{let t=0,q=0;for(let i=0;i<n;i++){t+=a[i]*b[i];q+=a[i]*a[i];}S=t/q;C=0;how='scale';}
+  if(!(S>0.2&&S<5)) return null;
+  let res=0;for(let i=0;i<n;i++) res+=(b[i]-(S*a[i]+2*C))**2;res=Math.sqrt(res/n);
+  // tỷ lệ theo khoảng cách tâm các vùng: không bị ảnh hưởng bởi nở biên
+  let Sc=null;
+  if(gp.length>=2){let t=0,q=0;for(let i=0;i<gp.length;i++)for(let j=i+1;j<gp.length;j++){
+    const da=Math.hypot(gp[i].a.m.cxm-gp[j].a.m.cxm,gp[i].a.m.cym-gp[j].a.m.cym),db=Math.hypot(gp[i].b.m.cxm-gp[j].b.m.cxm,gp[i].b.m.cym-gp[j].b.m.cym);t+=da*db;q+=da*da;}
+    if(q>4) Sc=t/q;}
+  const k0=getScl(),o0=getOff();
+  const k=k0/S,o=how==='both'?S*o0-C:o0;
+  return {S,C,how,res,Sc,k,o,k0,o0,n:gp.length};
+}
+function scaleInfo(pairs){
+  const f=scaleFit(pairs);S.cmp.fit=f;if(!f) return '';
+  const pct=x=>`${x>=1?'+':''}${fmt((x-1)*100,2)} %`;
+  let h=`<div class="stat" style="margin:0 0 8px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>Tính lại tỷ lệ để xuất file (A là hình gốc, B là sản phẩm)</b>`;
+  const pa=S.slots.A.p,pb=S.slots.B.p;
+  if(pa.thin!==pb.thin) h+=`<div class="warnbox">Ảnh A ${pa.thin?'bật':'tắt'}, ảnh B ${pb.thin?'bật':'tắt'} công thức thấu kính mỏng (Z − f). Hai ảnh đang đổi ra mm theo hai cách khác nhau nên tỷ lệ dưới đây sai. Bật cho cả hai ảnh.</div>`;
+  h+=`<span>Sản phẩm so với hình gốc: tỷ lệ <b>${fmt(f.S*100,2)} %</b> (${pct(f.S)})`+(f.how==='both'?`, biên nở thêm <b>${f.C>=0?'+':''}${fmt(f.C,3)} mm</b> mỗi cạnh`:'')+`. Sai khớp ${fmt(f.res,3)} mm.</span>`;
+  if(f.Sc!=null) h+=`<span class="note">Kiểm tra chéo theo khoảng cách tâm các vùng: ${fmt(f.Sc*100,2)} % (${pct(f.Sc)}).${Math.abs(f.Sc-f.S)>0.03?' Hai cách lệch nhau nhiều: kiểm tra ghép cặp và biên vùng ở ảnh B.':''}</span>`;
+  if(f.how==='scale') h+=`<span class="note">Chỉ tính được tỷ lệ: cần ít nhất 2 vùng có kích thước khác nhau rõ (chênh trên 25 %) để tách riêng phần nở biên. Bù biên giữ nguyên.</span>`;
+  h+=`<span>Đang xuất: tỷ lệ ${fmt(f.k0*100,2)} %, bù biên ${fmt(f.o0,3)} mm.</span>`;
+  h+=`<span>Đề xuất: <b>tỷ lệ ${fmt(f.k*100,2)} %</b>`+(f.how==='both'?`, <b>bù biên ${fmt(f.o,3)} mm</b>`:'')+`.</span>`;
+  h+=`<div class="row"><button class="btn pri sm" data-act="applyFit">Đặt và mở tab xuất ảnh A</button>`+(f.how==='both'?`<button class="btn sm" data-act="applyScl">Chỉ đặt tỷ lệ</button>`:'')+`</div>`;
+  h+=`<span class="note">Ảnh A và B phải chụp cùng một cách (cùng Z, cùng camera, đã khóa nét). Nếu hai ảnh khác Z mà nhập Z sai, tỷ lệ ở đây sai theo. Sau khi khắc lại, chụp lại B và so tiếp: số sẽ về gần 100 %.</span></div>`;
+  return h;
 }
 function kerfInfo(pairs){
   let dA=0,dP=0,n=0;
@@ -2243,6 +2325,169 @@ function autoRotateShape(){
   toast(`Đã xoay B ${fmt(S.cmp.rot,2)}° theo hình dạng. Biên còn lệch trung bình ${fmt(bc,4)} mm.`);
 }
 
+/* ================= Lưu / mở dự án ================= */
+/* Dự án = ảnh gốc A, B (JPEG nguyên bản) + vùng, nguồn tách vùng, thước, thông số Z/f/cảm biến, cài đặt so sánh và xuất file. */
+const P2D_VER=1;
+const P2D_TA={Float64Array,Float32Array,Uint8Array,Int32Array,Uint32Array,Uint16Array,Int16Array};
+function p2dEnc(k,v){
+  if(ArrayBuffer.isView(v)){const r=v instanceof Float64Array||v instanceof Float32Array;return {$ta:v.constructor.name,d:r?Array.from(v,x=>Math.round(x*1e4)/1e4):Array.from(v)};}
+  if(typeof k==='string'&&k[0]==='_') return undefined;
+  return v;
+}
+function p2dDec(k,v){if(v&&typeof v==='object'&&v.$ta&&P2D_TA[v.$ta]) return P2D_TA[v.$ta].from(v.d);return v;}
+function p2dSlotMeta(sl){
+  return {name:sl.name,w:sl.w,h:sl.h,exif:sl.exif,cam:sl.cam||null,est:!!sl.est,sample:!!sl.sample,p:sl.p,view:sl===S.slots[S.cur]&&typeof mv!=='undefined'&&mv.v?{...mv.v}:sl.view,
+    sources:sl.sources,regions:sl.regions.map(r=>({id:r.id,srcId:r.srcId,num:r.num,exp:r.exp,skip:r.skip||0,raw:r.raw,poly:r.poly})),
+    rulers:sl.rulers,nid:sl.nid,nsrc:sl.nsrc,rcount:sl.rcount,nr:sl.nr};
+}
+function p2dUi(){
+  const v=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?e.checked:e.value):null;};
+  return {cur:S.cur,tab:S.tab,labels:S.labels,P:S.P,
+    cmp:{map:S.cmp.map,rot:S.cmp.rot,tx:S.cmp.tx,ty:S.cmp.ty,align:S.cmp.align,invB:S.cmp.invB,mode:S.cmp.mode,alpha:S.cmp.alpha,sel:S.cmp.sel},
+    exp:{offIn:v('offIn'),sclIn:v('sclIn'),originSel:v('originSel'),layerSel:v('layerSel'),flipChk:v('flipChk'),pxIn:v('pxIn'),pyIn:v('pyIn'),prIn:v('prIn'),offPrev:v('offPrev')}};
+}
+function p2dMetaJson(){
+  const slots={};for(const k of ['A','B']) if(S.slots[k]) slots[k]=p2dSlotMeta(S.slots[k]);
+  return JSON.stringify({app:'Photo2DXF',ver:P2D_VER,saved:new Date().toISOString(),ui:p2dUi(),slots},p2dEnc);
+}
+async function p2dSlotBlob(sl){
+  if(sl.file) return sl.file;
+  if(sl.url) return await (await fetch(sl.url)).blob();
+  const c=document.createElement('canvas');c.width=sl.w;c.height=sl.h;c.getContext('2d').drawImage(sl.bmp,0,0);
+  return await new Promise(r=>c.toBlob(r,'image/png'));
+}
+const p2dBlobToDataUrl=b=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error);fr.readAsDataURL(b);});
+/* file dự án .p2d: JSON, ảnh nhúng dạng data URL */
+async function p2dProjectText(){
+  const o=JSON.parse(p2dMetaJson());
+  for(const k of Object.keys(o.slots)) o.slots[k].img=await p2dBlobToDataUrl(await p2dSlotBlob(S.slots[k]));
+  return JSON.stringify(o);
+}
+
+async function p2dDecode(blob){
+  const [bmp,ex]=await Promise.all([decodeBitmap(blob),readExif(blob)]);
+  const w=bmp.width,h=bmp.height;
+  if(w*h>70e6) throw new Error('Ảnh quá lớn (trên 70 MP). Hãy giảm kích thước rồi thử lại.');
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0);
+  const d=x.getImageData(0,0,w,h).data,gray=new Uint8Array(w*h);
+  for(let i=0,j=0;i<gray.length;i++,j+=4) gray[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
+  return {bmp,ex,w,h,gray};
+}
+/* o: đối tượng dự án đã parse (p2dDec); blobs: {A,B} nếu ảnh để riêng (tự lưu), nếu không lấy từ o.slots[k].img */
+async function p2dRestore(o,blobs){
+  if(!o||o.app!=='Photo2DXF') throw new Error('File không phải dự án Photo2DXF.');
+  P2D.busy=true;
+  try{
+    const next={A:null,B:null};
+    for(const k of ['A','B']){
+      const m=o.slots&&o.slots[k];if(!m) continue;
+      let b=blobs&&blobs[k];
+      if(!b&&m.img) b=await (await fetch(m.img)).blob();
+      if(!b) continue;
+      const file=new File([b],m.name||('anh_'+k+'.jpg'),{type:b.type||'image/jpeg'});
+      const dc=await p2dDecode(file);
+      const sl={name:m.name,bmp:dc.bmp,w:dc.w,h:dc.h,gray:dc.gray,exif:m.exif||dc.ex,sample:!!m.sample,file,url:URL.createObjectURL(file),
+        sources:m.sources||[],rulers:m.rulers||[],nid:m.nid||1,nsrc:m.nsrc||1,rcount:m.rcount||0,nr:m.nr||1,view:m.view||null,p:m.p,est:!!m.est,cam:m.cam||null,undo:[],_img:!!(blobs&&blobs[k])};
+      sl.regions=(m.regions||[]).map(r=>({id:r.id,srcId:r.srcId,num:r.num,exp:r.exp,skip:r.skip||0,raw:r.raw,poly:r.poly||r.raw,ver:1}));
+      camFdInit(sl);
+      next[k]=sl;
+    }
+    S.slots.A=next.A;S.slots.B=next.B;S.sel={A:null,B:null};S.ov.base=null;S.edit.vi=null;S.draft=[];
+    const u=o.ui||{};
+    if(u.P) S.P={...S.P,...u.P};
+    if(typeof u.labels==='boolean'){S.labels=u.labels;const cl=$('#chkLabels');if(cl)cl.checked=u.labels;}
+    if(u.cmp){Object.assign(S.cmp,u.cmp);S.cmp.needFit=true;$('#rotIn').value=S.cmp.rot||0;$('#rotRange').value=S.cmp.rot||0;}
+    if(u.exp) for(const [id,v] of Object.entries(u.exp)){const e=document.getElementById(id);if(!e||v==null)continue;if(e.type==='checkbox')e.checked=!!v;else e.value=v;}
+    S.off.v=getOff();S.off.prev=$('#offPrev').checked;
+    updateOffNote();updateSclNote();updatePlNote();
+    const cur=u.cur==='B'&&S.slots.B?'B':(S.slots.A?'A':'B');
+    S.cur=cur;const sl=slot();
+    if(sl){if(sl.view)mv.v={...sl.view};else mv.fit(sl.w,sl.h);}
+    if(typeof syncAlignUI==='function') syncAlignUI();
+    refreshAll();syncParamUI();
+    showTab(u.tab==='compare'&&S.slots.A&&S.slots.B?'compare':'measure');
+    P2D.sig=p2dSig();
+  }finally{P2D.busy=false;}
+}
+/* ---- tự lưu vào bộ nhớ của app (IndexedDB): mở lại app là tiếp tục ---- */
+const P2D={busy:false,sig:'',at:null,timer:null};
+function p2dIdb(){return new Promise((res,rej)=>{const r=indexedDB.open('photo2dxf',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function p2dKv(mode,k,v){
+  const db=await p2dIdb();
+  return new Promise((res,rej)=>{const t=db.transaction('kv',mode==='get'?'readonly':'readwrite'),st=t.objectStore('kv');
+    const q=mode==='get'?st.get(k):mode==='del'?st.delete(k):st.put(v,k);
+    t.oncomplete=()=>{db.close();res(q.result);};t.onerror=()=>{db.close();rej(t.error);};});
+}
+function p2dSig(){
+  const sg=k=>{const s=S.slots[k];return s?[s.name,s.p,s.regions.map(r=>[r.id,r.ver,r.exp,r.num]),s.sources.length,s.rulers.map(r=>[r.a,r.b]),s.cam?1:0]:null;};
+  const u=p2dUi();
+  return JSON.stringify([sg('A'),sg('B'),u.cmp,u.exp,u.P,u.labels]);
+}
+async function p2dAutoSave(force){
+  if(P2D.busy) return;
+  const sig=p2dSig();if(!force&&sig===P2D.sig) return;
+  P2D.busy=true;
+  try{
+    if(!S.slots.A&&!S.slots.B){await p2dKv('del','meta');P2D.sig=sig;return;}
+    for(const k of ['A','B']){const s=S.slots[k];if(s&&!s._img){await p2dKv('put','img'+k,await p2dSlotBlob(s));s._img=true;}}
+    await p2dKv('put','meta',p2dMetaJson());
+    P2D.sig=sig;P2D.at=new Date();updatePrjNote();
+  }catch(e){console.warn('tự lưu lỗi',e);}
+  finally{P2D.busy=false;}
+}
+async function p2dAutoRestore(){
+  try{
+    const mj=await p2dKv('get','meta');if(!mj) return false;
+    if(S.slots.A||S.slots.B) return false;
+    const o=JSON.parse(mj,p2dDec);
+    const blobs={A:await p2dKv('get','imgA'),B:await p2dKv('get','imgB')};
+    await p2dRestore(o,blobs);
+    P2D.at=o.saved?new Date(o.saved):null;updatePrjNote();
+    const t=P2D.at?P2D.at.toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'}):'';
+    toast('Đã mở lại phiên làm việc'+(t?' lưu lúc '+t:'')+'.');
+    return true;
+  }catch(e){console.warn(e);toast('Không mở lại được phiên trước: '+(e&&e.message||e),true);return false;}
+}
+function updatePrjNote(){
+  const n=$('#prjNote');if(!n) return;
+  const t=P2D.at?P2D.at.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+  n.textContent=(S.slots.A||S.slots.B)?`Tự lưu${t?' lúc '+t:''}. Đóng app rồi mở lại sẽ tiếp tục từ đây. Bấm "Lưu dự án" để giữ một bản riêng trong Download/Photo2DXF.`:'Chưa có ảnh. Ảnh, vùng và thông số sẽ được tự lưu.';
+}
+async function p2dSaveFile(){
+  if(!S.slots.A&&!S.slots.B){toast('Chưa có gì để lưu.',true);return;}
+  try{
+    exportMsg('Đang gói dự án…');
+    const t=await p2dProjectText();
+    const d=new Date(),pad=n=>String(n).padStart(2,'0');
+    const nm=`du_an_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.p2d`;
+    await saveOut(nm,t,'p2d');
+    toast('Đã lưu dự án '+nm+' ('+fmt(t.length/1048576,1)+' MB).');
+  }catch(e){toast('Không lưu được dự án: '+(e&&e.message||e),true);}
+}
+async function p2dOpenFile(f){
+  try{
+    toast('Đang mở dự án '+f.name+'…');
+    const o=JSON.parse(await f.text(),p2dDec);
+    await p2dRestore(o,null);
+    await p2dAutoSave(true);
+    toast('Đã mở dự án '+f.name+'.');
+  }catch(e){toast('Không mở được dự án: '+(e&&e.message||e),true);}
+}
+async function p2dNew(){
+  if((S.slots.A||S.slots.B)&&!confirm('Bắt đầu dự án mới? Ảnh và vùng đang có sẽ bị xóa khỏi app (file đã lưu không bị xóa).')) return;
+  P2D.busy=true;
+  try{for(const k of ['meta','imgA','imgB']) await p2dKv('del',k);}catch(e){}
+  S.slots.A=null;S.slots.B=null;S.sel={A:null,B:null};S.ov.base=null;S.cmp.map={};S.cmp.rot=0;S.cmp.tx=0;S.cmp.ty=0;
+  P2D.busy=false;P2D.sig=p2dSig();P2D.at=null;
+  showTab('measure');refreshAll();updatePrjNote();toast('Đã bắt đầu dự án mới.');
+}
+/* nét khóa lúc chụp (Camera2): khoảng nét tính bằng diop → mm */
+function camFdInit(sl){
+  const p=sl.p,c=sl.cam;
+  if(p.fdZ===undefined){p.fdZ=c&&c.afManual&&c.fd>0.05?+(1000/c.fd).toFixed(2):0;p.useFd=p.fdZ>0;}
+}
+
 /* ================= Máy ảnh trong app (Camera2, lấy từ app Soi lệch in) ================= */
 const BR=window.AndroidApp, HAS_CAM=!!(BR&&typeof BR.camStart==='function');
 const NAT={on:false,caps:null,st:null,seq:0,wait:{},rectKey:'',drag:false,built:null,awbp:0,key:'A',busy:false};
@@ -2452,6 +2697,9 @@ function wire(){
   $('#offIn').oninput=()=>{S.off.v=getOff();updateOffNote();mv.invalidate();};
   $('#offPrev').onchange=e=>{S.off.prev=e.target.checked;mv.invalidate();};
   for(const id of ['#pxIn','#pyIn','#prIn']) $(id).oninput=()=>{updatePlNote();mv.invalidate();};
+  $('#sclIn').oninput=()=>{updateSclNote();mv.invalidate();if(S.tab==='compare')renderCompare();};
+  $('#sclReset').onclick=()=>{$('#sclIn').value=100;updateSclNote();mv.invalidate();};
+  updateSclNote();
   $('#plReset').onclick=()=>{for(const id of ['#pxIn','#pyIn','#prIn']) $(id).value=0;updatePlNote();mv.invalidate();};
   const fi=$('#fileIn');
   const open=(k,cam)=>{S.openKey=k||S.cur;if(cam)fi.setAttribute('capture','environment');else fi.removeAttribute('capture');fi.click();};
@@ -2480,6 +2728,10 @@ function wire(){
   wrap.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&f.type.startsWith('image/'))loadFile(f,S.cur);});
   bindNum('#zIn','Z');bindNum('#fIn','f');bindNum('#zoomIn','zoom');bindNum('#sensIn','sensorW');bindNum('#fpxIn','fpxOv');
   $('#thinChk').onchange=e=>{const sl=slot();if(!sl)return;sl.p.thin=e.target.checked;onScaleChange();};
+  $('#fdChk').onchange=e=>{const sl=slot();if(!sl)return;sl.p.useFd=e.target.checked;onScaleChange();};
+  $('#btnPrjSave').onclick=p2dSaveFile;$('#btnPrjNew').onclick=p2dNew;
+  $('#btnPrjOpen').onclick=()=>{const i=$('#prjIn');i.value='';i.click();};
+  $('#prjIn').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)p2dOpenFile(f);};
   const stepZ=d=>{const sl=slot();if(!sl)return;sl.p.Z=Math.max(1,+(sl.p.Z+d).toFixed(3));S.lastZ=sl.p.Z;$('#zIn').value=sl.p.Z;onScaleChange();};
   $('#zMinus').onclick=()=>stepZ(-1);$('#zPlus').onclick=()=>stepZ(1);
   $('#calApply').onclick=()=>{
@@ -2532,6 +2784,16 @@ function wire(){
   $('#rotReset').onclick=()=>setRot(0);
   $('#rotAuto').onclick=autoRotateCentroids;$('#rotShape').onclick=autoRotateShape;
   $('#verdict').addEventListener('click',e=>{
+    const fb=e.target.closest('[data-act="applyFit"],[data-act="applyScl"]');
+    if(fb&&S.cmp.fit){
+      const f=S.cmp.fit,all=fb.dataset.act==='applyFit';
+      $('#sclIn').value=+(f.k*100).toFixed(2);updateSclNote();
+      if(all&&f.how==='both'){const v=Math.round(f.o*1000)/1000;$('#offIn').value=v;S.off.v=v;updateOffNote();}
+      showTab('measure');setCur('A',false);mv.invalidate();
+      toast(`Đã đặt tỷ lệ xuất ${fmt(f.k*100,2)} %`+(all&&f.how==='both'?`, bù biên ${fmt(f.o,3)} mm`:'')+'. Đang ở ảnh A: kéo xuống mục Xuất file, bấm SVG.');
+      setTimeout(()=>{const x=$('#sclIn');x&&x.scrollIntoView({block:'center',behavior:'smooth'});},300);
+      return;
+    }
     const b=e.target.closest('[data-act="applyOff"]');if(!b) return;
     const v=Math.round(S.cmp.kerf*1000)/1000;$('#offIn').value=v;S.off.v=v;updateOffNote();mv.invalidate();renderCompare();
     toast(`Đã đặt bù biên ${fmt(v,3)} mm. Qua tab Đo & xuất DXF để xem nét đứt và tải DXF mới.`);
@@ -2596,6 +2858,7 @@ if(ANDROID){
   $('#btnOpen2').textContent='Thư viện…';$('#btnOpen2').classList.remove('pri');
   /* ảnh được chia sẻ vào app từ Thư viện hoặc app khác */
   window.p2dShared=async()=>{
+    if(P2D.ready) await P2D.ready;
     const nm=String(window.AndroidApp.sharedName()||'');if(!nm) return;
     try{const b=await (await fetch('/_shared/img?t='+Date.now())).blob();window.AndroidApp.sharedDone();await loadFile(new File([b],nm,{type:b.type||'image/jpeg'}),S.cur);}
     catch(e){toast('Không đọc được ảnh chia sẻ: '+(e&&e.message||e),true);}
@@ -2604,6 +2867,11 @@ if(ANDROID){
 setTool('pan');
 refreshAll();
 updateDlNote();
+updatePrjNote();
+P2D.ready=(async()=>{await p2dAutoRestore();P2D.sig=P2D.sig||p2dSig();
+  setInterval(()=>p2dAutoSave(false),4000);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)p2dAutoSave(false);});
+})();
 (async()=>{
   try{if(window.claude&&typeof window.claude.use==='function'){S.dl=await window.claude.use('downloads');}}catch(e){S.dl=null;}
   updateDlNote();
