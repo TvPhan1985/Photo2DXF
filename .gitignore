@@ -1,0 +1,15 @@
+# Build
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Máy cục bộ (đường dẫn SDK)
+local.properties
+
+# APK cũ để ở gốc; bản phát hành nằm trong release/
+/*.apk
